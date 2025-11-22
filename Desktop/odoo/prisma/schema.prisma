@@ -1,0 +1,79 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// Product Model
+model Product {
+  id              String @id @default(uuid())
+  name            String
+  sku             String @unique
+  category        String
+  unit_of_measure String
+  current_stock   Int    @default(0)
+  min_stock_level Int    @default(0)
+
+  // Relations
+  stock_moves StockMove[]
+
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+}
+
+// Location Model (Multi-warehouse support)
+model Location {
+  id   String @id @default(uuid())
+  name String
+  type String // e.g., 'Warehouse', 'Shelf', 'Bin'
+
+  // Relations
+  outgoing_moves StockMove[] @relation("SourceLocation")
+  incoming_moves StockMove[] @relation("DestinationLocation")
+
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+}
+
+// StockMove (The Ledger)
+// This table acts as the single source of truth for all inventory changes.
+// - Every time stock changes, a record is created here.
+// - 'quantity' is positive for additions, negative for deductions (or handled via logic).
+// - 'move_type' defines the context.
+// - Internal moves link both source and destination.
+model StockMove {
+  id String @id @default(uuid())
+
+  product_id String
+  product    Product @relation(fields: [product_id], references: [id])
+
+  quantity  Int // Positive for IN, Negative for OUT (or absolute value depending on logic, but usually signed for ledger sum)
+  move_type MoveType
+
+  source_location_id String?
+  source_location    Location? @relation("SourceLocation", fields: [source_location_id], references: [id])
+
+  destination_location_id String?
+  destination_location    Location? @relation("DestinationLocation", fields: [destination_location_id], references: [id])
+
+  status String @default("COMPLETED") // Could be PENDING, COMPLETED, CANCELLED
+
+  created_at DateTime @default(now())
+
+  // Optional: User who performed the action
+  // user_id String?
+}
+
+enum MoveType {
+  INCOMING // From Supplier -> Warehouse
+  OUTGOING // Warehouse -> Customer
+  INTERNAL // Warehouse A -> Warehouse B
+  ADJUSTMENT // Stock Count Correction
+}
